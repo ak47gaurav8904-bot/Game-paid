@@ -1,0 +1,6 @@
+{
+  "name": "Shiina Gamepad",
+  "description": "Low-latency Wi-Fi Xbox-style controller and Android TV gamepad receiver over local network.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

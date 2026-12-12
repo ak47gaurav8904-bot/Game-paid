@@ -1,0 +1,47 @@
+<resources>
+    <string name="app_name">Shiina Gamepad</string>
+    <string name="accessibility_service_label">Shiina Gamepad TV Bridge</string>
+    <string name="accessibility_service_description">Allows Shiina Gamepad TV Receiver to translate incoming Wi-Fi controller D-Pad, A, B, Guide, Select, and Bumper inputs into real Android TV system navigation (Back, Home, Recents, Focus traversal, and Click) across TV apps. Analog sticks and third-party game injection remain restricted by Android OS security without root or ADB.</string>
+
+    <!-- Navigation & Mode -->
+    <string name="mode_phone_controller">Controller</string>
+    <string name="mode_tv_receiver">TV Receiver</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_connection_settings">Connection and TV Discovery</string>
+    <string name="cd_switch_mode">Switch between Phone Controller and TV Receiver</string>
+    <string name="cd_haptics_toggle">Toggle haptic feedback</string>
+    <string name="cd_lock_landscape">Toggle landscape orientation</string>
+    <string name="cd_controller_settings">Controller tuning and layout options</string>
+
+    <!-- Controller Labels -->
+    <string name="btn_l1">LB</string>
+    <string name="btn_r1">RB</string>
+    <string name="btn_l2">LT</string>
+    <string name="btn_r2">RT</string>
+    <string name="btn_l3">L3</string>
+    <string name="btn_r3">R3</string>
+    <string name="btn_select">VIEW</string>
+    <string name="btn_start">MENU</string>
+    <string name="btn_guide">GUIDE</string>
+    <string name="btn_a">A</string>
+    <string name="btn_b">B</string>
+    <string name="btn_x">X</string>
+    <string name="btn_y">Y</string>
+
+    <!-- Connection States -->
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_discovering">Scanning Wi-Fi…</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_reconnecting">Reconnecting…</string>
+    <string name="wifi_not_connected">Connect to a Wi-Fi network to discover your Android TV.</string>
+
+    <!-- TV Receiver & Limitations -->
+    <string name="tv_receiver_title">Shiina TV Receiver</string>
+    <string name="tv_listening_label">Listening on Local Wi-Fi</string>
+    <string name="tv_accessibility_enabled">TV Navigation Bridge Active</string>
+    <string name="tv_accessibility_disabled">TV Navigation Bridge Disabled</string>
+    <string name="tv_enable_accessibility">Open Accessibility Settings</string>
+    <string name="tv_limitations_title">Android TV Permissions &amp; OS Limitations</string>
+    <string name="tv_limitations_body">Standard Android TV apps cannot inject raw InputDevice gamepad or analog joystick events into other apps without system signature permissions (INJECT_EVENTS) or root/ADB uinput access. Shiina Receiver dispatches real KeyEvent &amp; MotionEvent objects to its built-in TV Gamepad Arena and performs real system-wide TV navigation (D-Pad, Click, Back, Home, Recents, Scroll) when the Accessibility Bridge is enabled.</string>
+</resources>
