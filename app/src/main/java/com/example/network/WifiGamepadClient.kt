@@ -36,6 +36,7 @@ class WifiGamepadClient(
 
   private val latestState = AtomicReference(GamepadState())
   private val sequenceCounter = AtomicInteger(0)
+  private val connectionGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
   @Volatile private var socket: DatagramSocket? = null
   @Volatile private var targetAddress: InetAddress? = null
@@ -61,13 +62,16 @@ class WifiGamepadClient(
     port: Int = GamepadProtocol.GAMEPAD_UDP_PORT,
     displayName: String? = null,
   ) {
+    val gen = connectionGeneration.incrementAndGet()
     disconnectInternal(sendBye = true, clearError = true)
-    val cleanIp = hostIp.trim()
+    val parsed = WifiNetworkHelper.parseHostAndPort(hostIp, port)
+    val cleanIp = parsed.host
+    val resolvedPort = parsed.port
     if (cleanIp.isEmpty()) {
       _telemetry.value =
         LinkTelemetry(
           status = ConnectionStatus.DISCONNECTED,
-          lastError = "Enter a valid TV IP address on your Wi-Fi network.",
+          lastError = "Enter a valid TV Wi-Fi IP address (for example 192.168.1.50).",
         )
       return
     }
@@ -80,20 +84,27 @@ class WifiGamepadClient(
         status = ConnectionStatus.CONNECTING,
         targetName = displayName ?: cleanIp,
         targetIp = cleanIp,
-        targetPort = port,
+        targetPort = resolvedPort,
       )
 
     scope.launch(Dispatchers.IO) {
       try {
         val resolved = InetAddress.getByName(cleanIp)
+        if (connectionGeneration.get() != gen) return@launch
         val udpSocket =
           DatagramSocket(null).apply {
             reuseAddress = true
             soTimeout = 250
             bind(InetSocketAddress(0))
           }
+        if (connectionGeneration.get() != gen) {
+          try {
+            udpSocket.close()
+          } catch (_: Exception) {}
+          return@launch
+        }
         targetAddress = resolved
-        targetPort = port
+        targetPort = resolvedPort
         socket = udpSocket
         lastAckElapsedMs = SystemClock.elapsedRealtime()
 
@@ -103,13 +114,14 @@ class WifiGamepadClient(
         // Send initial HELLO handshake burst
         sendHelloPacket()
       } catch (e: Exception) {
+        if (connectionGeneration.get() != gen) return@launch
         _telemetry.value =
           LinkTelemetry(
             status = ConnectionStatus.DISCONNECTED,
             targetName = displayName ?: cleanIp,
             targetIp = cleanIp,
-            targetPort = port,
-            lastError = e.message ?: "Failed to open UDP socket to $cleanIp:$port",
+            targetPort = resolvedPort,
+            lastError = e.message ?: "Failed to open Wi-Fi UDP socket to $cleanIp:$resolvedPort",
           )
         disconnectInternal(sendBye = false, clearError = false)
       }
@@ -117,6 +129,7 @@ class WifiGamepadClient(
   }
 
   fun disconnect() {
+    connectionGeneration.incrementAndGet()
     manualDisconnectRequested = true
     disconnectInternal(sendBye = true, clearError = true)
     _telemetry.value = LinkTelemetry(status = ConnectionStatus.DISCONNECTED)

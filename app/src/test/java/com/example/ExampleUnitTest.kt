@@ -91,4 +91,15 @@ class ExampleUnitTest {
     assertTrue(diagonal.contains(GamepadButton.DPAD_RIGHT))
     assertEquals(2, diagonal.size)
   }
+
+  @Test
+  fun wifiHelper_parseHostAndPort_extractsEmbeddedPortSafely() {
+    val withPort = com.example.network.WifiNetworkHelper.parseHostAndPort(" 192.168.1.50:48000 ", 47777)
+    assertEquals("192.168.1.50", withPort.host)
+    assertEquals(48000, withPort.port)
+
+    val hostOnly = com.example.network.WifiNetworkHelper.parseHostAndPort("192.168.1.50", 47777)
+    assertEquals("192.168.1.50", hostOnly.host)
+    assertEquals(47777, hostOnly.port)
+  }
 }

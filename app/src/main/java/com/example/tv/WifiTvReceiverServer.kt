@@ -66,10 +66,28 @@ class WifiTvReceiverServer(
   private val logIdCounter = AtomicLong(0L)
   private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
-  private val tvDeviceName: String =
-    "${Build.MANUFACTURER.orEmpty().trim()} ${Build.MODEL.orEmpty().trim()}".trim().ifEmpty {
-      "Shiina Android TV"
+  private val tvDeviceName: String = run {
+    val globalName =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+        try {
+          android.provider.Settings.Global.getString(
+            context.contentResolver,
+            android.provider.Settings.Global.DEVICE_NAME,
+          )?.trim()
+        } catch (_: Exception) {
+          null
+        }
+      } else {
+        null
+      }
+    if (!globalName.isNullOrBlank()) {
+      globalName
+    } else {
+      "${Build.MANUFACTURER.orEmpty().trim()} ${Build.MODEL.orEmpty().trim()}".trim().ifEmpty {
+        "Shiina Android TV"
+      }
     }
+  }
 
   private val _receiverStatus = MutableStateFlow(TvReceiverStatus(tvName = tvDeviceName))
   val receiverStatus: StateFlow<TvReceiverStatus> = _receiverStatus.asStateFlow()

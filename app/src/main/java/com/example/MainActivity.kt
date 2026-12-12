@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity(), TvWindowEventDispatcher {
         val wifiInfo by viewModel.wifiInfo.collectAsStateWithLifecycle()
         val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
         val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+        val discoveryError by viewModel.discoveryError.collectAsStateWithLifecycle()
         val savedIp by viewModel.savedIp.collectAsStateWithLifecycle()
         val savedPort by viewModel.savedPort.collectAsStateWithLifecycle()
         val receiverStatus by viewModel.tvReceiverStatus.collectAsStateWithLifecycle()
@@ -159,6 +160,7 @@ class MainActivity : ComponentActivity(), TvWindowEventDispatcher {
               telemetry = telemetry,
               discoveredDevices = discoveredDevices,
               isScanning = isScanning,
+              discoveryError = discoveryError,
               savedIp = savedIp,
               savedPort = savedPort,
               onStartScan = viewModel::startWifiScan,

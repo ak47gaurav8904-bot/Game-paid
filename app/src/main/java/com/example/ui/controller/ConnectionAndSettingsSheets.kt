@@ -84,6 +84,7 @@ fun WifiConnectionDialog(
   telemetry: LinkTelemetry,
   discoveredDevices: List<DiscoveredTvDevice>,
   isScanning: Boolean,
+  discoveryError: String?,
   savedIp: String,
   savedPort: Int,
   onStartScan: () -> Unit,
@@ -265,6 +266,14 @@ fun WifiConnectionDialog(
           }
         }
 
+        discoveryError?.let { err ->
+          Text(
+            text = err,
+            style = MaterialTheme.typography.bodyMedium,
+            color = CrimsonAlert,
+          )
+        }
+
         if (discoveredDevices.isEmpty()) {
           Box(
             modifier =
@@ -381,8 +390,12 @@ fun WifiConnectionDialog(
 
         Button(
           onClick = {
-            val port = portInput.toIntOrNull()?.coerceIn(1024, 65535) ?: GamepadProtocol.GAMEPAD_UDP_PORT
-            onConnectManual(ipInput.trim(), port, null)
+            val rawPort =
+              portInput.toIntOrNull()?.coerceIn(1024, 65535) ?: GamepadProtocol.GAMEPAD_UDP_PORT
+            val parsed = com.example.network.WifiNetworkHelper.parseHostAndPort(ipInput, rawPort)
+            ipInput = parsed.host
+            portInput = parsed.port.toString()
+            onConnectManual(parsed.host, parsed.port, null)
           },
           colors =
             ButtonDefaults.buttonColors(

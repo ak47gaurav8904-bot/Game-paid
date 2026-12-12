@@ -90,6 +90,7 @@ class ShiinaGamepadViewModel(application: Application) : AndroidViewModel(applic
   val telemetry: StateFlow<LinkTelemetry> = gamepadClient.telemetry
   val discoveredDevices: StateFlow<List<DiscoveredTvDevice>> = discovery.discoveredDevices
   val isScanning: StateFlow<Boolean> = discovery.isScanning
+  val discoveryError: StateFlow<String?> = discovery.discoveryError
   val tvReceiverStatus: StateFlow<TvReceiverStatus> = TvReceiverBridge.receiverStatus
   val tvEventLogs: StateFlow<List<TvEventLogEntry>> = TvReceiverBridge.eventLogs
   val isAccessibilityEnabled: StateFlow<Boolean> = ShiinaGamepadAccessibilityService.isServiceConnected
@@ -136,14 +137,16 @@ class ShiinaGamepadViewModel(application: Application) : AndroidViewModel(applic
   }
 
   fun connectToTv(ip: String, port: Int, name: String?) {
-    val cleanIp = ip.trim()
+    val parsed = WifiNetworkHelper.parseHostAndPort(ip, port)
+    val cleanIp = parsed.host
+    val resolvedPort = parsed.port
     if (cleanIp.isNotEmpty()) {
-      prefs.edit().putString("last_ip", cleanIp).putInt("last_port", port).apply()
+      prefs.edit().putString("last_ip", cleanIp).putInt("last_port", resolvedPort).apply()
       _savedIp.value = cleanIp
-      _savedPort.value = port
+      _savedPort.value = resolvedPort
     }
     discovery.stopDiscovery()
-    gamepadClient.connect(hostIp = cleanIp, port = port, displayName = name)
+    gamepadClient.connect(hostIp = cleanIp, port = resolvedPort, displayName = name)
   }
 
   fun disconnectFromTv() {
