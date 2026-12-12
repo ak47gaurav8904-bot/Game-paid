@@ -3,7 +3,11 @@ package com.example
 import android.app.Application
 import android.app.UiModeManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -23,14 +27,13 @@ import com.example.network.WifiGamepadClient
 import com.example.network.WifiNetworkHelper
 import com.example.network.WifiTvDiscovery
 import com.example.tv.ShiinaGamepadAccessibilityService
+import com.example.tv.ShiinaTvReceiverService
+import com.example.tv.TvReceiverBridge
 import com.example.tv.TvReceiverStatus
-import com.example.tv.TvWindowEventDispatcher
-import com.example.tv.WifiTvReceiverServer
 import com.example.ui.tv.DispatchedArenaState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 class ShiinaGamepadViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -39,32 +42,19 @@ class ShiinaGamepadViewModel(application: Application) : AndroidViewModel(applic
   private val discovery = WifiTvDiscovery(application, viewModelScope)
   private val gamepadClient = WifiGamepadClient(viewModelScope)
 
-  private var windowDispatcherBridge: TvWindowEventDispatcher? = null
-  private val tvServer =
-    WifiTvReceiverServer(
-      context = application,
-      scope = viewModelScope,
-      windowDispatcher =
-        object : TvWindowEventDispatcher {
-          override fun isWindowActiveForInput(): Boolean =
-            _appMode.value == AppMode.TV_RECEIVER &&
-              (windowDispatcherBridge?.isWindowActiveForInput() == true)
-
-          override fun dispatchGamepadKeyEvent(event: KeyEvent): Boolean =
-            windowDispatcherBridge?.dispatchGamepadKeyEvent(event) ?: false
-
-          override fun dispatchGamepadMotionEvent(event: MotionEvent): Boolean =
-            windowDispatcherBridge?.dispatchGamepadMotionEvent(event) ?: false
-        },
-    )
-
-  private val isAndroidTvDevice: Boolean = run {
+  val isAndroidTvDevice: Boolean = run {
     val uiModeManager = application.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
     uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
   }
 
-  private val _appMode =
-    MutableStateFlow(if (isAndroidTvDevice) AppMode.TV_RECEIVER else AppMode.CONTROLLER)
+  private val initialMode: AppMode =
+    when {
+      TvReceiverBridge.receiverStatus.value.isRunning -> AppMode.TV_RECEIVER
+      isAndroidTvDevice -> AppMode.TV_RECEIVER
+      else -> AppMode.CONTROLLER
+    }
+
+  private val _appMode = MutableStateFlow(initialMode)
   val appMode: StateFlow<AppMode> = _appMode.asStateFlow()
 
   private val _gamepadState = MutableStateFlow(GamepadState())
@@ -84,6 +74,9 @@ class ShiinaGamepadViewModel(application: Application) : AndroidViewModel(applic
   private val _wifiInfo = MutableStateFlow(WifiNetworkHelper.inspectLocalWifi(application))
   val wifiInfo: StateFlow<LocalWifiInfo> = _wifiInfo.asStateFlow()
 
+  private val _isBatteryOptimizationIgnored = MutableStateFlow(checkBatteryOptimizationIgnored())
+  val isBatteryOptimizationIgnored: StateFlow<Boolean> = _isBatteryOptimizationIgnored.asStateFlow()
+
   private val _savedIp = MutableStateFlow(prefs.getString("last_ip", "") ?: "")
   val savedIp: StateFlow<String> = _savedIp.asStateFlow()
 
@@ -97,8 +90,8 @@ class ShiinaGamepadViewModel(application: Application) : AndroidViewModel(applic
   val telemetry: StateFlow<LinkTelemetry> = gamepadClient.telemetry
   val discoveredDevices: StateFlow<List<DiscoveredTvDevice>> = discovery.discoveredDevices
   val isScanning: StateFlow<Boolean> = discovery.isScanning
-  val tvReceiverStatus: StateFlow<TvReceiverStatus> = tvServer.receiverStatus
-  val tvEventLogs: StateFlow<List<TvEventLogEntry>> = tvServer.eventLogs
+  val tvReceiverStatus: StateFlow<TvReceiverStatus> = TvReceiverBridge.receiverStatus
+  val tvEventLogs: StateFlow<List<TvEventLogEntry>> = TvReceiverBridge.eventLogs
   val isAccessibilityEnabled: StateFlow<Boolean> = ShiinaGamepadAccessibilityService.isServiceConnected
 
   private var prevLeftTriggerHigh = false
@@ -106,36 +99,35 @@ class ShiinaGamepadViewModel(application: Application) : AndroidViewModel(applic
 
   init {
     gamepadClient.setAutoReconnect(_settings.value.autoReconnect)
-    if (_appMode.value == AppMode.TV_RECEIVER) {
-      tvServer.start()
+    TvReceiverBridge.isTvReceiverUiVisible = (_appMode.value == AppMode.TV_RECEIVER)
+    if (_appMode.value == AppMode.TV_RECEIVER && !TvReceiverBridge.receiverStatus.value.isRunning) {
+      ShiinaTvReceiverService.start(getApplication())
     }
   }
 
-  fun attachWindowDispatcher(dispatcher: TvWindowEventDispatcher?) {
-    windowDispatcherBridge = dispatcher
-  }
-
-  fun refreshWifiInfo() {
+  fun refreshEnvironmentStatus() {
     _wifiInfo.value = WifiNetworkHelper.inspectLocalWifi(getApplication())
+    _isBatteryOptimizationIgnored.value = checkBatteryOptimizationIgnored()
   }
 
   fun switchMode(mode: AppMode) {
     if (_appMode.value == mode) return
     _appMode.value = mode
-    refreshWifiInfo()
+    TvReceiverBridge.isTvReceiverUiVisible = (mode == AppMode.TV_RECEIVER)
+    refreshEnvironmentStatus()
     if (mode == AppMode.TV_RECEIVER) {
       discovery.stopDiscovery()
       gamepadClient.disconnect()
       _arenaState.value = DispatchedArenaState()
-      tvServer.start()
+      ShiinaTvReceiverService.start(getApplication())
     } else {
-      tvServer.stop()
+      ShiinaTvReceiverService.stop(getApplication())
       _arenaState.value = DispatchedArenaState()
     }
   }
 
   fun startWifiScan() {
-    refreshWifiInfo()
+    refreshEnvironmentStatus()
     discovery.startDiscovery()
   }
 
@@ -275,20 +267,38 @@ class ShiinaGamepadViewModel(application: Application) : AndroidViewModel(applic
   }
 
   fun toggleTvReceiverServer() {
-    if (tvServer.receiverStatus.value.isRunning) {
-      tvServer.stop()
+    if (TvReceiverBridge.receiverStatus.value.isRunning) {
+      ShiinaTvReceiverService.stop(getApplication())
     } else {
-      refreshWifiInfo()
-      tvServer.start()
+      refreshEnvironmentStatus()
+      ShiinaTvReceiverService.start(getApplication())
     }
   }
 
   fun clearTvLogs() {
-    tvServer.clearLogs()
+    TvReceiverBridge.clearLogs()
   }
 
   fun openAccessibilitySettings() {
     ShiinaGamepadAccessibilityService.openAccessibilitySettings(getApplication())
+  }
+
+  fun openBatteryOptimizationSettings() {
+    val ctx = getApplication<Application>()
+    val intent =
+      Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+    try {
+      ctx.startActivity(intent)
+    } catch (_: Exception) {
+      val fallback =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+          data = android.net.Uri.fromParts("package", ctx.packageName, null)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      ctx.startActivity(fallback)
+    }
   }
 
   /** Called ONLY when a real KeyEvent finishes traversing MainActivity's Window dispatch. */
@@ -323,10 +333,20 @@ class ShiinaGamepadViewModel(application: Application) : AndroidViewModel(applic
       )
   }
 
+  private fun checkBatteryOptimizationIgnored(): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      val ctx = getApplication<Application>()
+      val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+    } else {
+      true
+    }
+  }
+
   override fun onCleared() {
     super.onCleared()
     discovery.stopDiscovery()
     gamepadClient.disconnect()
-    tvServer.stop()
+    // Intentionally DO NOT stop ShiinaTvReceiverService here so Wi-Fi stays connected when launching other TV apps.
   }
 }

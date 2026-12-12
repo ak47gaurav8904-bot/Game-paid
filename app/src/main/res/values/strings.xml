@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Shiina Gamepad</string>
     <string name="accessibility_service_label">Shiina Gamepad TV Bridge</string>
-    <string name="accessibility_service_description">Allows Shiina Gamepad TV Receiver to translate incoming Wi-Fi controller D-Pad, A, B, Guide, Select, and Bumper inputs into real Android TV system navigation (Back, Home, Recents, Focus traversal, and Click) across TV apps. Analog sticks and third-party game injection remain restricted by Android OS security without root or ADB.</string>
+    <string name="accessibility_service_description">Allows Shiina Gamepad TV Receiver to translate incoming Wi-Fi controller D-Pad, A, B, Guide, Select, and Bumper inputs into real Android TV system navigation (Back, Home, Recents, Focus traversal, and Click) across TV menus. Analog sticks and raw gamepad injection into third-party games remain blocked by Android OS security without root or system permissions.</string>
 
     <!-- Navigation & Mode -->
     <string name="mode_phone_controller">Controller</string>
@@ -36,12 +36,21 @@
     <string name="status_reconnecting">Reconnecting…</string>
     <string name="wifi_not_connected">Connect to a Wi-Fi network to discover your Android TV.</string>
 
-    <!-- TV Receiver & Limitations -->
+    <!-- TV Receiver Foreground Service & Notification -->
     <string name="tv_receiver_title">Shiina TV Receiver</string>
     <string name="tv_listening_label">Listening on Local Wi-Fi</string>
+    <string name="tv_service_channel_name">Shiina TV Receiver</string>
+    <string name="tv_service_channel_desc">Keeps the local Wi-Fi gamepad UDP receiver connected while using other TV apps.</string>
+    <string name="tv_notification_title">Shiina Gamepad TV Receiver Active</string>
+    <string name="tv_notification_stop">Stop Receiver</string>
     <string name="tv_accessibility_enabled">TV Navigation Bridge Active</string>
     <string name="tv_accessibility_disabled">TV Navigation Bridge Disabled</string>
     <string name="tv_enable_accessibility">Open Accessibility Settings</string>
-    <string name="tv_limitations_title">Android TV Permissions &amp; OS Limitations</string>
-    <string name="tv_limitations_body">Standard Android TV apps cannot inject raw InputDevice gamepad or analog joystick events into other apps without system signature permissions (INJECT_EVENTS) or root/ADB uinput access. Shiina Receiver dispatches real KeyEvent &amp; MotionEvent objects to its built-in TV Gamepad Arena and performs real system-wide TV navigation (D-Pad, Click, Back, Home, Recents, Scroll) when the Accessibility Bridge is enabled.</string>
+    <string name="tv_battery_unrestricted">Background Power: Unrestricted</string>
+    <string name="tv_battery_optimized">Background Power: Battery Optimized (May Throttle)</string>
+    <string name="tv_open_battery_settings">Open Battery Optimization Settings</string>
+
+    <!-- TV Receiver & External Game Limitations -->
+    <string name="tv_limitations_title">Android TV Permissions &amp; Turbo Racing 3D Compatibility</string>
+    <string name="tv_limitations_body">The Foreground Service keeps Wi-Fi UDP connected even when launching Turbo Racing 3D. However, unrooted TCL Google TV blocks third-party apps from calling INJECT_EVENTS or writing to /dev/uinput, and AccessibilityService cannot inject analog joystick axes or hardware gamepad events into third-party games. Additionally, Turbo Racing 3D is a mobile touch/tilt game without native full gamepad support. Genuine KeyEvent &amp; MotionEvent delivery works inside Shiina TV Arena, and system menu navigation works when Accessibility Bridge is enabled.</string>
 </resources>

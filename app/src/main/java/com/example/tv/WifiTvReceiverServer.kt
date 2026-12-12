@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 
 data class TvReceiverStatus(
   val isRunning: Boolean = false,
+  val isForegroundServiceActive: Boolean = false,
+  val isBackgrounded: Boolean = false,
   val listenPort: Int = GamepadProtocol.GAMEPAD_UDP_PORT,
   val tvName: String = "Shiina TV",
   val connectedPhoneName: String? = null,
@@ -52,6 +54,7 @@ interface TvWindowEventDispatcher {
 
 /**
  * Android TV Receiver UDP Server + NSD/LAN Advertiser + Event Dispatcher.
+ * Owned by [ShiinaTvReceiverService] so it persists when launching other TV apps or games.
  */
 class WifiTvReceiverServer(
   private val context: Context,
@@ -83,23 +86,39 @@ class WifiTvReceiverServer(
   @Volatile private var lastClientAddress: InetAddress? = null
   @Volatile private var lastClientPort: Int = 0
   @Volatile private var lastClientSeenMs: Long = 0L
+  @Volatile private var lastAnalogBlockedLogMs: Long = 0L
 
   fun currentCapability(): TvDeliveryCapability {
-    return if (ShiinaGamepadAccessibilityService.isServiceConnected.value) {
-      TvDeliveryCapability.ACCESSIBILITY_AND_ARENA
-    } else {
-      TvDeliveryCapability.IN_APP_GAMEPAD_ONLY
+    val foregroundWindow = windowDispatcher.isWindowActiveForInput()
+    val accessibilityOn = ShiinaGamepadAccessibilityService.isServiceConnected.value
+    return when {
+      foregroundWindow && accessibilityOn -> TvDeliveryCapability.ACCESSIBILITY_AND_ARENA
+      foregroundWindow -> TvDeliveryCapability.IN_APP_GAMEPAD_ONLY
+      accessibilityOn -> TvDeliveryCapability.BACKGROUND_ACCESSIBILITY_NAV
+      else -> TvDeliveryCapability.BACKGROUND_OS_RESTRICTED
     }
   }
 
   fun start(port: Int = GamepadProtocol.GAMEPAD_UDP_PORT) {
-    if (_receiverStatus.value.isRunning) return
+    if (_receiverStatus.value.isRunning) {
+      // Refresh foreground/background status without tearing down an active socket
+      _receiverStatus.value =
+        _receiverStatus.value.copy(
+          isForegroundServiceActive = true,
+          isBackgrounded = !windowDispatcher.isWindowActiveForInput(),
+          capability = currentCapability(),
+        )
+      return
+    }
+
     translator.reset()
     lastSeq = -1
     _receivedGamepadState.value = GamepadState()
     _receiverStatus.value =
       TvReceiverStatus(
         isRunning = true,
+        isForegroundServiceActive = true,
+        isBackgrounded = !windowDispatcher.isWindowActiveForInput(),
         listenPort = port,
         tvName = tvDeviceName,
         capability = currentCapability(),
@@ -125,6 +144,16 @@ class WifiTvReceiverServer(
           val buf = ByteArray(256)
 
           while (isActive) {
+            val isBg = !windowDispatcher.isWindowActiveForInput()
+            val prevStatus = _receiverStatus.value
+            if (prevStatus.isBackgrounded != isBg) {
+              _receiverStatus.value =
+                prevStatus.copy(
+                  isBackgrounded = isBg,
+                  capability = currentCapability(),
+                )
+            }
+
             // Clear stale phone session if no heartbeat for 5 seconds
             val prevPhone = _receiverStatus.value.connectedPhoneIp
             if (prevPhone != null && System.currentTimeMillis() - lastClientSeenMs > 5000L) {
@@ -157,6 +186,8 @@ class WifiTvReceiverServer(
                   val cap = currentCapability()
                   _receiverStatus.value =
                     _receiverStatus.value.copy(
+                      isForegroundServiceActive = true,
+                      isBackgrounded = !windowDispatcher.isWindowActiveForInput(),
                       connectedPhoneName = decoded.deviceName.ifBlank { senderAddr.hostAddress },
                       connectedPhoneIp = senderAddr.hostAddress,
                       capability = cap,
@@ -164,7 +195,12 @@ class WifiTvReceiverServer(
                     )
                   val welcome = GamepadProtocol.encodeWelcomeAck(tvDeviceName, cap, decoded.timestampMs)
                   socket.send(DatagramPacket(welcome, welcome.size, senderAddr, senderPort))
-                  appendLog("HELLO", "Wi-Fi UDP", true, "Paired with ${decoded.deviceName} (${senderAddr.hostAddress})")
+                  appendLog(
+                    "HELLO",
+                    "Wi-Fi Service",
+                    true,
+                    "Paired with ${decoded.deviceName} (${senderAddr.hostAddress})",
+                  )
                 }
                 is GamepadProtocol.Packet.InputFrame -> {
                   lastClientAddress = senderAddr
@@ -186,13 +222,15 @@ class WifiTvReceiverServer(
                   val cap = currentCapability()
                   val updated =
                     st.copy(
+                      isForegroundServiceActive = true,
+                      isBackgrounded = !windowDispatcher.isWindowActiveForInput(),
                       connectedPhoneIp = senderAddr.hostAddress,
                       packetsReceived = st.packetsReceived + 1L,
                       capability = cap,
                     )
                   _receiverStatus.value = updated
 
-                  // Send periodic + transition telemetry ACK with echoed timestamp for RTT calculation
+                  // Send telemetry ACK with echoed timestamp for RTT calculation and honest delivery capability
                   val ack =
                     GamepadProtocol.encodeTelemetryAck(
                       lastSequence = decoded.sequence,
@@ -212,8 +250,9 @@ class WifiTvReceiverServer(
                     _receiverStatus.value.copy(
                       connectedPhoneName = null,
                       connectedPhoneIp = null,
+                      capability = currentCapability(),
                     )
-                  appendLog("BYE", "Wi-Fi UDP", true, "Controller disconnected cleanly")
+                  appendLog("BYE", "Wi-Fi Service", true, "Controller disconnected cleanly")
                 }
                 else -> Unit
               }
@@ -225,6 +264,7 @@ class WifiTvReceiverServer(
           _receiverStatus.value =
             _receiverStatus.value.copy(
               isRunning = false,
+              isForegroundServiceActive = false,
               lastError = e.message ?: "Unable to bind UDP port $port",
             )
         } finally {
@@ -257,7 +297,12 @@ class WifiTvReceiverServer(
     serverSocket = null
     _receivedGamepadState.value = GamepadState()
     translator.reset()
-    _receiverStatus.value = TvReceiverStatus(isRunning = false, tvName = tvDeviceName)
+    _receiverStatus.value =
+      TvReceiverStatus(
+        isRunning = false,
+        isForegroundServiceActive = false,
+        tvName = tvDeviceName,
+      )
   }
 
   fun clearLogs() {
@@ -308,7 +353,8 @@ class WifiTvReceiverServer(
         }
       }
     } else {
-      // Background / Cross-app mode: recycle MotionEvent (OS blocks cross-app analog injection)
+      // Background mode (e.g. Turbo Racing 3D or Android TV launcher is in foreground).
+      // Wi-Fi link stays active, and we honestly report OS cross-app restrictions.
       val hadAnalogChange = translated.motionEvent != null
       translated.motionEvent?.recycle()
 
@@ -317,6 +363,16 @@ class WifiTvReceiverServer(
 
       if (hadAnalogChange) {
         blockedNow++
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastAnalogBlockedLogMs > 2000L) {
+          lastAnalogBlockedLogMs = nowMs
+          appendLog(
+            eventName = "ANALOG AXIS",
+            backend = "OS Injection Blocked",
+            delivered = false,
+            note = "Wi-Fi active in background, but Android blocks injecting joystick/trigger axes into third-party games",
+          )
+        }
       }
 
       for ((button, isDown) in translated.buttonTransitions) {
@@ -336,7 +392,7 @@ class WifiTvReceiverServer(
             eventName = "${button.label} DOWN",
             backend = "OS Injection Blocked",
             delivered = false,
-            note = "TV Receiver is backgrounded and Accessibility Bridge is disabled",
+            note = "Wi-Fi connected in background; Android blocks cross-app gamepad injection without root/INJECT_EVENTS",
           )
         }
       }

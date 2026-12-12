@@ -74,17 +74,27 @@ enum class TvDeliveryCapability(val code: Byte, val title: String, val detail: S
   IN_APP_GAMEPAD_ONLY(
     code = 0,
     title = "TV Receiver Arena Active (OS blocks cross-app raw gamepad)",
-    detail = "Dispatches real KeyEvent & MotionEvent inside Shiina TV Receiver. Enable TV Accessibility Bridge for system-wide TV menu navigation.",
+    detail = "Dispatches real KeyEvent & MotionEvent inside Shiina TV Receiver. Background service keeps Wi-Fi alive when switching apps.",
   ),
   ACCESSIBILITY_AND_ARENA(
     code = 1,
     title = "TV Accessibility Bridge + Arena Active",
-    detail = "D-Pad, A (Click), B (Back), Guide (Home), Select (Recents), and LB/RB (Scroll) navigate across Android TV apps; raw analog sticks remain restricted to Receiver Arena.",
+    detail = "Dispatches real KeyEvent & MotionEvent inside TV Arena; Accessibility Bridge handles TV menu navigation when another app opens.",
   ),
   DELIVERY_REJECTED(
     code = 2,
     title = "Input Dispatch Rejected",
     detail = "TV window was unavailable or rejected event dispatch.",
+  ),
+  BACKGROUND_OS_RESTRICTED(
+    code = 3,
+    title = "Connected in Background (External Game Injection Blocked by Android OS)",
+    detail = "Wi-Fi link stays active via Foreground Service while another app/game is open, but unrooted Android TV blocks injecting raw gamepad/analog events into third-party games.",
+  ),
+  BACKGROUND_ACCESSIBILITY_NAV(
+    code = 4,
+    title = "Connected in Background (TV Menu Navigation Only)",
+    detail = "Wi-Fi link stays active via Foreground Service. Accessibility handles Back/Home/Recents/Click in TV menus, but cannot inject analog sticks or gamepad buttons into third-party games like Turbo Racing 3D.",
   );
 
   companion object {

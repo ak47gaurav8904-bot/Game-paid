@@ -1,6 +1,9 @@
 package com.example
 
+import android.Manifest
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -8,16 +11,21 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gamepad.AppMode
+import com.example.tv.TvReceiverBridge
 import com.example.tv.TvWindowEventDispatcher
 import com.example.ui.controller.ControllerSettingsDialog
 import com.example.ui.controller.GamepadControllerScreen
@@ -38,7 +46,7 @@ class MainActivity : ComponentActivity(), TvWindowEventDispatcher {
       isAppearanceLightNavigationBars = false
     }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    viewModel.attachWindowDispatcher(this)
+    TvReceiverBridge.attachWindowDispatcher(this)
 
     setContent {
       ShiinaGamepadTheme {
@@ -55,14 +63,42 @@ class MainActivity : ComponentActivity(), TvWindowEventDispatcher {
         val arenaState by viewModel.arenaState.collectAsStateWithLifecycle()
         val eventLogs by viewModel.tvEventLogs.collectAsStateWithLifecycle()
         val isAccessibilityEnabled by viewModel.isAccessibilityEnabled.collectAsStateWithLifecycle()
+        val isBatteryOptimizationIgnored by
+          viewModel.isBatteryOptimizationIgnored.collectAsStateWithLifecycle()
 
         var showConnectionDialog by rememberSaveable { mutableStateOf(false) }
         var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
         var isLandscapeLocked by rememberSaveable { mutableStateOf(false) }
 
+        val notificationPermissionLauncher =
+          rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+          ) { _ -> }
+
+        LaunchedEffect(appMode) {
+          if (
+            appMode == AppMode.TV_RECEIVER &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+          ) {
+            val granted =
+              ContextCompat.checkSelfPermission(
+                this@MainActivity,
+                Manifest.permission.POST_NOTIFICATIONS,
+              ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+              notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+          }
+        }
+
         if (appMode == AppMode.TV_RECEIVER) {
           BackHandler {
-            viewModel.switchMode(AppMode.CONTROLLER)
+            if (viewModel.isAndroidTvDevice) {
+              // Keep the Foreground Service running on Android TV when backing out to launcher/games
+              moveTaskToBack(true)
+            } else {
+              viewModel.switchMode(AppMode.CONTROLLER)
+            }
           }
           TvReceiverScreen(
             wifiInfo = wifiInfo,
@@ -70,8 +106,10 @@ class MainActivity : ComponentActivity(), TvWindowEventDispatcher {
             arenaState = arenaState,
             eventLogs = eventLogs,
             isAccessibilityEnabled = isAccessibilityEnabled,
+            isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
             onToggleServer = { viewModel.toggleTvReceiverServer() },
             onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
+            onOpenBatteryOptimizationSettings = { viewModel.openBatteryOptimizationSettings() },
             onClearLogs = { viewModel.clearTvLogs() },
             onSwitchToController = { viewModel.switchMode(AppMode.CONTROLLER) },
           )
@@ -89,7 +127,7 @@ class MainActivity : ComponentActivity(), TvWindowEventDispatcher {
             onLeftTriggerChanged = viewModel::onLeftTriggerChanged,
             onRightTriggerChanged = viewModel::onRightTriggerChanged,
             onOpenConnectionSheet = {
-              viewModel.refreshWifiInfo()
+              viewModel.refreshEnvironmentStatus()
               viewModel.startWifiScan()
               showConnectionDialog = true
             },
@@ -160,16 +198,19 @@ class MainActivity : ComponentActivity(), TvWindowEventDispatcher {
   override fun onResume() {
     super.onResume()
     isWindowResumed = true
-    viewModel.refreshWifiInfo()
+    TvReceiverBridge.attachWindowDispatcher(this)
+    TvReceiverBridge.isTvReceiverUiVisible = (viewModel.appMode.value == AppMode.TV_RECEIVER)
+    viewModel.refreshEnvironmentStatus()
   }
 
   override fun onPause() {
     isWindowResumed = false
+    TvReceiverBridge.isTvReceiverUiVisible = false
     super.onPause()
   }
 
   override fun onDestroy() {
-    viewModel.attachWindowDispatcher(null)
+    TvReceiverBridge.detachWindowDispatcher(this)
     super.onDestroy()
   }
 

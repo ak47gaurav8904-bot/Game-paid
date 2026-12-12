@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -97,8 +98,10 @@ fun TvReceiverScreen(
   arenaState: DispatchedArenaState,
   eventLogs: List<TvEventLogEntry>,
   isAccessibilityEnabled: Boolean,
+  isBatteryOptimizationIgnored: Boolean,
   onToggleServer: () -> Unit,
   onOpenAccessibilitySettings: () -> Unit,
+  onOpenBatteryOptimizationSettings: () -> Unit,
   onClearLogs: () -> Unit,
   onSwitchToController: () -> Unit,
   modifier: Modifier = Modifier,
@@ -141,7 +144,7 @@ fun TvReceiverScreen(
           Text(
             text =
               if (receiverStatus.isRunning) {
-                "Wi-Fi IP: ${wifiInfo.localIpAddress ?: "No Wi-Fi"} : ${receiverStatus.listenPort}"
+                "Foreground Service Active • ${wifiInfo.localIpAddress ?: "No Wi-Fi"}:${receiverStatus.listenPort}"
               } else {
                 "Receiver Stopped"
               },
@@ -194,7 +197,9 @@ fun TvReceiverScreen(
             TvLinkAndAddressCard(wifiInfo, receiverStatus)
             TvPermissionsAndLimitationsCard(
               isAccessibilityEnabled = isAccessibilityEnabled,
+              isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
               onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+              onOpenBatteryOptimizationSettings = onOpenBatteryOptimizationSettings,
             )
           }
 
@@ -219,7 +224,9 @@ fun TvReceiverScreen(
           DispatchedGamepadArenaCard(arenaState = arenaState)
           TvPermissionsAndLimitationsCard(
             isAccessibilityEnabled = isAccessibilityEnabled,
+            isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
             onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+            onOpenBatteryOptimizationSettings = onOpenBatteryOptimizationSettings,
           )
           EventLogCard(
             logs = eventLogs,
@@ -251,11 +258,20 @@ private fun TvLinkAndAddressCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxWidth(),
       ) {
-        Text(
-          text = "Local Wi-Fi Receiver",
-          style = MaterialTheme.typography.titleMedium,
-          color = TextPrimary,
-        )
+        Column {
+          Text(
+            text = "Persistent Wi-Fi Receiver",
+            style = MaterialTheme.typography.titleMedium,
+            color = TextPrimary,
+          )
+          Text(
+            text =
+              if (status.isForegroundServiceActive) "Foreground Service Running (Survives App Switch)"
+              else "Foreground Service Stopped",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (status.isForegroundServiceActive) EmeraldGlow else TextMuted,
+          )
+        }
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -334,7 +350,9 @@ private fun MetricBadge(label: String, value: String, color: Color) {
 @Composable
 private fun TvPermissionsAndLimitationsCard(
   isAccessibilityEnabled: Boolean,
+  isBatteryOptimizationIgnored: Boolean,
   onOpenAccessibilitySettings: () -> Unit,
+  onOpenBatteryOptimizationSettings: () -> Unit,
 ) {
   Surface(
     color = CarbonSurface,
@@ -373,6 +391,31 @@ private fun TvPermissionsAndLimitationsCard(
         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_accessibility_btn"),
       ) {
         Text(stringResource(R.string.tv_enable_accessibility))
+      }
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.BatteryChargingFull,
+          contentDescription = null,
+          tint = if (isBatteryOptimizationIgnored) EmeraldGlow else AmberSignal,
+        )
+        Text(
+          text =
+            if (isBatteryOptimizationIgnored) stringResource(R.string.tv_battery_unrestricted)
+            else stringResource(R.string.tv_battery_optimized),
+          style = MaterialTheme.typography.labelLarge,
+          color = if (isBatteryOptimizationIgnored) EmeraldGlow else AmberSignal,
+        )
+      }
+
+      OutlinedButton(
+        onClick = onOpenBatteryOptimizationSettings,
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_battery_settings_btn"),
+      ) {
+        Text(stringResource(R.string.tv_open_battery_settings), color = TextPrimary)
       }
 
       Row(
