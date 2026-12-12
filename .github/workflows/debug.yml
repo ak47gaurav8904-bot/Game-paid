@@ -1,0 +1,144 @@
+name: Build Shiina Gamepad Debug APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-debug-apk:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Gradle packages and build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.android/build-cache
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Detect Android application Gradle module and compileSdk
+        id: detect_module
+        shell: bash
+        run: |
+          APP_BUILD_FILE=""
+          for file in $(find . -type f \( -name "build.gradle.kts" -o -name "build.gradle" \) ! -path "*/build/*" ! -path "./.gradle/*" ! -path "*/.gradle/*" | sort); do
+            clean="${file#./}"
+            if [ "$clean" = "build.gradle" ] || [ "$clean" = "build.gradle.kts" ]; then
+              continue
+            fi
+            if grep -vE 'apply[[:space:]]+false' "$file" | grep -qE "com\.android\.application|libs\.plugins\.android\.application"; then
+              APP_BUILD_FILE="$clean"
+              break
+            fi
+          done
+
+          if [ -z "$APP_BUILD_FILE" ]; then
+            echo "Error: Could not find an Android application Gradle module."
+            exit 1
+          fi
+
+          MODULE_DIR="${APP_BUILD_FILE%/*}"
+          GRADLE_PATH=":$(echo "$MODULE_DIR" | tr '/' ':')"
+          COMPILE_SDK=$(
+            grep -oE 'compileSdk(Version)?[[:space:]]*(=|\(|[[:space:]])[[:space:]]*[0-9]+|release\([[:space:]]*[0-9]+' "$APP_BUILD_FILE" \
+              | grep -oE '[0-9]+' \
+              | head -n 1 || true
+          )
+
+          if [ -z "$COMPILE_SDK" ] && [ -f "gradle/libs.versions.toml" ]; then
+            COMPILE_SDK=$(
+              grep -iE 'compileSdk[[:space:]]*=' gradle/libs.versions.toml \
+                | grep -oE '[0-9]+' \
+                | head -n 1 || true
+            )
+          fi
+
+          if [ -z "$COMPILE_SDK" ]; then
+            echo "Error: Could not detect compileSdk from $APP_BUILD_FILE"
+            exit 1
+          fi
+
+          echo "Detected build file: $APP_BUILD_FILE"
+          echo "Detected module directory: $MODULE_DIR"
+          echo "Detected Gradle path: $GRADLE_PATH"
+          echo "Detected compileSdk: $COMPILE_SDK"
+
+          echo "module_dir=$MODULE_DIR" >> "$GITHUB_OUTPUT"
+          echo "gradle_path=$GRADLE_PATH" >> "$GITHUB_OUTPUT"
+          echo "compile_sdk=$COMPILE_SDK" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install matching Android SDK Platform and Build Tools
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          COMPILE_SDK="${{ steps.detect_module.outputs.compile_sdk }}"
+          sdkmanager --install \
+            "platform-tools" \
+            "build-tools;${COMPILE_SDK}.0.0" \
+            "platforms;android-${COMPILE_SDK}"
+
+      - name: Prepare debug signing keystore
+        shell: bash
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Grant execute permission for Gradle Wrapper
+        run: chmod +x gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew "${{ steps.detect_module.outputs.gradle_path }}:assembleDebug" --no-daemon --stacktrace
+
+      - name: Verify generated Debug APK
+        id: locate_apk
+        shell: bash
+        run: |
+          APK_DIR="${{ steps.detect_module.outputs.module_dir }}/build/outputs/apk/debug"
+          APK_PATH=$(find "$APK_DIR" -maxdepth 2 -type f -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "Error: Debug APK was not generated in $APK_DIR"
+            exit 1
+          fi
+          echo "Verified Debug APK: $APK_PATH"
+          ls -lh "$APK_PATH"
+          echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shiina-Gamepad-Debug-APK
+          path: ${{ steps.locate_apk.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 30
