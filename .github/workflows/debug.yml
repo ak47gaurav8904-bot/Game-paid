@@ -84,7 +84,9 @@ jobs:
           echo "compile_sdk=$COMPILE_SDK" >> "$GITHUB_OUTPUT"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Install matching Android SDK Platform and Build Tools
         shell: bash
@@ -92,7 +94,6 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           COMPILE_SDK="${{ steps.detect_module.outputs.compile_sdk }}"
           sdkmanager --install \
-            "platform-tools" \
             "build-tools;${COMPILE_SDK}.0.0" \
             "platforms;android-${COMPILE_SDK}"
 
